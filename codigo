@@ -1,0 +1,580 @@
+openapi: 3.0.3
+info:
+  title: Restaurante API
+  description: API para gerenciamento de pedidos, cozinha, caixa, estoque e relatórios — especificação básica para MVP.
+  version: "1.0.0"
+servers:
+  - url: https://api.example.com
+    description: Production server
+  - url: http://localhost:3000
+    description: Local dev
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum: [atendente, cozinha, caixa, gerente]
+        created_at:
+          type: string
+          format: date-time
+    AuthRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        refresh_token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    MenuItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        category:
+          type: string
+        price:
+          type: number
+          format: double
+        prep_time_minutes:
+          type: integer
+        active:
+          type: boolean
+
+    OrderItem:
+      type: object
+      properties:
+        menu_item_id:
+          type: integer
+        quantity:
+          type: integer
+        note:
+          type: string
+        unit_price:
+          type: number
+          format: double
+
+    OrderCreate:
+      type: object
+      required: [type, items]
+      properties:
+        type:
+          type: string
+          enum: [mesa, entrega]
+        table:
+          type: string
+          description: required if type == mesa
+        delivery_address:
+          type: string
+          description: optional if type == entrega
+        customer_name:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        discount:
+          type: number
+          format: double
+        note:
+          type: string
+
+    Order:
+      type: object
+      properties:
+        id:
+          type: integer
+        number:
+          type: string
+        type:
+          type: string
+        table:
+          type: string
+        customer_name:
+          type: string
+        status:
+          type: string
+          enum: [novo, em_preparo, pronto, entregue, cancelado]
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        subtotal:
+          type: number
+          format: double
+        total:
+          type: number
+          format: double
+        created_at:
+          type: string
+          format: date-time
+
+    PaymentCreate:
+      type: object
+      required: [method, amount]
+      properties:
+        method:
+          type: string
+          enum: [dinheiro, cartao, pix, outro]
+        amount:
+          type: number
+          format: double
+        change:
+          type: number
+          format: double
+        note:
+          type: string
+
+    InventoryItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        quantity:
+          type: number
+          format: double
+        unit:
+          type: string
+        reorder_point:
+          type: number
+          format: double
+
+    ReportRequest:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        format:
+          type: string
+          enum: [json, csv, pdf]
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+        message:
+          type: string
+        data:
+          type: object
+        read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+security:
+  - BearerAuth: []
+
+paths:
+  /auth/login:
+    post:
+      summary: Login
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRequest'
+      responses:
+        '200':
+          description: JWT token + user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/forgot:
+    post:
+      summary: Solicitar recuperação de senha
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Email enviado
+        '400':
+          description: Erro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/me:
+    get:
+      summary: Recuperar usuário autenticado
+      tags: [Users]
+      responses:
+        '200':
+          description: Usuário atual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+
+  /menu:
+    get:
+      summary: Listar itens do cardápio
+      tags: [Menu]
+      responses:
+        '200':
+          description: Lista de itens
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MenuItem'
+    post:
+      summary: Criar item do cardápio
+      tags: [Menu]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuItem'
+      responses:
+        '201':
+          description: Criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MenuItem'
+
+  /menu/{id}:
+    patch:
+      summary: Atualizar item do cardápio
+      tags: [Menu]
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+          required: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MenuItem'
+      responses:
+        '200':
+          description: Atualizado
+    delete:
+      summary: Desativar/excluir item
+      tags: [Menu]
+      parameters:
+        - in: path
+          name: id
+          schema:
+            type: integer
+          required: true
+      responses:
+        '204':
+          description: Deletado
+
+  /orders:
+    get:
+      summary: Listar pedidos (filtros: status, date)
+      tags: [Orders]
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Lista de pedidos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+    post:
+      summary: Criar novo pedido
+      tags: [Orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderCreate'
+      responses:
+        '201':
+          description: Pedido criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          description: Dados inválidos
+
+  /orders/{id}:
+    get:
+      summary: Obter pedido por id
+      tags: [Orders]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Pedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+    patch:
+      summary: Atualizar pedido (ex: rascunho, editar)
+      tags: [Orders]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Atualizado
+
+  /orders/{id}/status:
+    patch:
+      summary: Mudar status do pedido (ex: em_preparo, pronto)
+      tags: [Orders]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [novo, em_preparo, pronto, entregue, cancelado]
+      responses:
+        '200':
+          description: Status atualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+
+  /orders/{id}/payments:
+    post:
+      summary: Registrar pagamento de um pedido
+      tags: [Payments]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentCreate'
+      responses:
+        '201':
+          description: Pagamento registrado
+
+  /inventory:
+    get:
+      summary: Listar itens de estoque
+      tags: [Inventory]
+      responses:
+        '200':
+          description: Lista estoque
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InventoryItem'
+    post:
+      summary: Adicionar item de estoque
+      tags: [Inventory]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItem'
+      responses:
+        '201':
+          description: Criado
+
+  /inventory/{id}:
+    patch:
+      summary: Ajustar quantidade ou dados do insumo
+      tags: [Inventory]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItem'
+      responses:
+        '200':
+          description: Atualizado
+
+  /reports/sales:
+    get:
+      summary: Gerar relatório de vendas
+      tags: [Reports]
+      parameters:
+        - in: query
+          name: from
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: format
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+      responses:
+        '200':
+          description: Relatório (dependendo do format pode retornar arquivo)
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /notifications:
+    get:
+      summary: Listar notificações
+      tags: [Notifications]
+      responses:
+        '200':
+          description: Lista de notificações
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+    post:
+      summary: Criar notificação (interno)
+      tags: [Notifications]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Notification'
+      responses:
+        '201':
+          description: Criada
+
+tags:
+  - name: Auth
+    description: Autenticação e recuperação de senha
+  - name: Users
+    description: Operações com usuário autenticado
+  - name: Menu
+    description: Cardápio e itens
+  - name: Orders
+    description: Pedidos, envio para cozinha e status
+  - name: Payments
+    description: Caixa e pagamentos
+  - name: Inventory
+    description: Estoque e insumos
+  - name: Reports
+    description: Relatórios e exportações
+  - name: Notifications
+    description: Notificações in-app/push
